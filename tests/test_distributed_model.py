@@ -32,8 +32,8 @@ async def test_base():
     redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     r = redis.from_url(redis_url, decode_responses=True, protocol=3)
 
-    pub = DistributedModel(PayloadParameters, r)
-    sub = DistributedModel(PayloadParameters, r)
+    pub = DistributedModel(PayloadParameters, r, "custom")
+    sub = DistributedModel(PayloadParameters, r, "custom")
 
     task = asyncio.create_task(sub.subscribe())
 
@@ -52,7 +52,7 @@ async def test_base():
 
     assert pub.is_consistent([sub.state])
 
-    late = DistributedModel(PayloadParameters, r)
+    late = DistributedModel(PayloadParameters, r, "custom")
     task_late = asyncio.create_task(late.subscribe())
     await asyncio.sleep(0.5)
 
@@ -76,7 +76,7 @@ async def test_base():
     await cancel_and_wait(task)
     await cancel_and_wait(task_late)
 
-    await r.delete(RedisKeys.parameter_updates())
+    await r.delete(RedisKeys.parameter_updates("custom"))
     await r.aclose()
 
 
@@ -85,8 +85,8 @@ async def test_different():
     redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     r = redis.from_url(redis_url, decode_responses=True, protocol=3)
 
-    pub = DistributedModel(PayloadParameters, r)
-    sub = DistributedModel(PayloadParametersSubset, r)
+    pub = DistributedModel(PayloadParameters, r, "custom")
+    sub = DistributedModel(PayloadParametersSubset, r, "custom")
 
     task = asyncio.create_task(sub.subscribe())
     await asyncio.sleep(0.3)
@@ -103,5 +103,5 @@ async def test_different():
 
     await cancel_and_wait(task)
 
-    await r.delete(RedisKeys.parameter_updates())
+    await r.delete(RedisKeys.parameter_updates("custom"))
     await r.aclose()

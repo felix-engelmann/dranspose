@@ -104,7 +104,9 @@ class Worker(DistributedService):
                     if hasattr(self.custom, "parameter_class"):
                         pcl = self.custom.parameter_class
                         if issubclass(pcl, BaseModel):
-                            self.custom_parameters = DistributedModel(pcl, self.redis)
+                            self.custom_parameters = DistributedModel(
+                                pcl, self.redis, "custom"
+                            )
                             self.parameter_task = asyncio.create_task(
                                 self.custom_parameters.subscribe(self.publish_config)
                             )

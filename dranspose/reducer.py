@@ -2,7 +2,9 @@ import asyncio
 import json
 import logging
 import pickle
+import time
 import traceback
+from collections import defaultdict
 from contextlib import asynccontextmanager, nullcontext
 from typing import ContextManager, Optional, AsyncGenerator, Any, Tuple, Annotated
 
@@ -25,7 +27,13 @@ from dranspose.protocol import (
     DistributedStateEnum,
     StreamName,
     ParameterUpdateResponse,
+    DistributedUpdate,
+    WorkerUpdate,
+    IngesterUpdate,
+    ControllerUpdate,
 )
+import redis.exceptions as rexceptions
+
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +41,79 @@ logger = logging.getLogger(__name__)
 class ReducerSettings(DistributedSettings):
     reducer_url: ZmqUrl = ZmqUrl("tcp://localhost:10200")
     reducer_class: Optional[str] = None
+
+
+class MappingController:
+    async def assign_work(self) -> None:
+        last = 0
+        self.external_stop = False
+        self.processed_event_no = 0
+        self.completed = defaultdict(list)
+        self.reduced = defaultdict(list)
+        self.completed_events = []
+        self.to_reduce = set()
+        self.finished_components = []
+        self.worker_timing = defaultdict(dict)
+        notify_finish = True
+        self.start_time = time.perf_counter()
+        while True:
+            try:
+                workers = await self.redis.xread(
+                    {RedisKeys.ready(self.mapping.uuid): last},
+                    block=1000,
+                )
+                if RedisKeys.ready(self.mapping.uuid) in workers:
+                    for ready in workers[RedisKeys.ready(self.mapping.uuid)][0]:
+                        logger.debug("got ready raw data: %s", ready)
+                        update = DistributedUpdate.validate_json(ready[1]["data"])
+                        if isinstance(update, WorkerUpdate):
+                            await self._process_worker_update(update)
+                        elif isinstance(update, ReducerUpdate):
+                            if (
+                                update.completed is not None
+                                and update.worker is not None
+                            ):
+                                compev = update.completed
+                                self.reduced[compev].append(update.worker)
+                                logger.debug("added reduced to set %s", self.reduced)
+                                if (compev, update.worker) in self.to_reduce:
+                                    self.to_reduce.remove((compev, update.worker))
+                        elif isinstance(update, IngesterUpdate):
+                            pass
+
+                        if hasattr(update, "state"):
+                            if update.state == DistributedStateEnum.FINISHED:
+                                logger.info("distributed %s has finished", update)
+                                self.finished_components.append(update)
+
+                        last = ready[0]
+                logger.debug(
+                    "checking if finished, completed %d, len %d, to_reduce %s",
+                    len(self.completed_events),
+                    self.mapping.len(),
+                    self.to_reduce,
+                )
+                if (
+                    (
+                        len(self.completed_events) > 0
+                        and len(self.completed_events) == self.mapping.len()
+                        and len(self.to_reduce) == 0
+                    )
+                    or self.external_stop
+                ) and notify_finish:
+                    # all events done, send close
+                    cupd = ControllerUpdate(
+                        mapping_uuid=self.mapping.uuid,
+                        finished=True,
+                    )
+                    logger.debug("send finished update %s", cupd)
+                    await self.redis.xadd(
+                        RedisKeys.updates(),
+                        {"data": cupd.model_dump_json()},
+                    )
+                    notify_finish = False
+            except rexceptions.ConnectionError:
+                break
 
 
 class Reducer(DistributedService):
@@ -63,7 +144,9 @@ class Reducer(DistributedService):
                     if hasattr(self.custom, "parameter_class"):
                         pcl = self.custom.parameter_class
                         if issubclass(pcl, BaseModel):
-                            self.custom_parameters = DistributedModel(pcl, self.redis)
+                            self.custom_parameters = DistributedModel(
+                                pcl, self.redis, "custom"
+                            )
                         else:
                             self._logger.error("parameter_class is not a BaseModel")
                         self._logger.info("parameter class is %s", pcl)
