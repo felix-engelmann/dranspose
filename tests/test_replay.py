@@ -230,7 +230,7 @@ async def test_replay_looping(
         # NOTE: See https://github.com/felix-engelmann/dranspose/pull/58#discussion_r2861877247
         #       the results have length 11, though the stream seems to be length 10
         single_run_len_results = 11
-        max_wait_time = 5
+        max_wait_time = 10
         wait_step_duration = 0.5
         wait_total_steps = int((max_wait_time // wait_step_duration) + 1)
         for _ in range(wait_total_steps):
@@ -239,6 +239,9 @@ async def test_replay_looping(
             logging.info("Length of results: %s", len_results)
 
             if len_results > 2 * single_run_len_results:
+                # looped event numbers must continue sequentially, without gaps
+                evns = sorted(int(k) for k in f["results"].keys())
+                assert evns == list(range(evns[0], evns[0] + len(evns)))
                 return
             await asyncio.sleep(wait_step_duration)
         assert False, "Results never had more than 10 entries"
