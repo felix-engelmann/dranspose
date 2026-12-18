@@ -311,6 +311,7 @@ def replay(
         last_tick = 0.0
         if start_event is not None:
             start_event.wait()
+        last_sent = time.monotonic()
 
         while True:
             try:
@@ -355,7 +356,9 @@ def replay(
                         reducer_app.state.parameters,
                         tick,
                     )
-                time.sleep(latency)
+                # sleep only for what is left of latency since the last event
+                time.sleep(max(0.0, latency - (time.monotonic() - last_sent)))
+                last_sent = time.monotonic()
                 if stop_event is not None and stop_event.is_set():
                     raise StopIteration()
             except StopIteration:
