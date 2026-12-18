@@ -5,6 +5,7 @@ import logging
 import pickle
 import shutil
 import threading
+import time
 from typing import Awaitable, Callable, Any, Coroutine, Optional, IO
 
 import aiohttp
@@ -171,13 +172,17 @@ async def test_replay(
 
     par_file = generate_params(tmp_path)
 
+    latency = 0.5
+    start = time.monotonic()
     replay(
         "examples.dummy.worker:FluorescenceWorker",
         "examples.dummy.reducer:FluorescenceReducer",
         [p_eiger, f"{p_prefix}orca-ingester-{uuid}.cbors"],
         None,
         par_file,
+        latency=latency,
     )
+    assert time.monotonic() - start > 11 * latency
 
 
 @pytest.mark.skipif("config.getoption('rust')", reason="rust does not support dumping")
