@@ -270,8 +270,7 @@ def replay(
         gens = [get_internals(f) for f in zmq_files]
     else:
         gens = []
-    if loop:
-        gens = list(map(itertools.cycle, gens))
+    gens = list(map(itertools.cycle, gens)) if loop else gens
 
     workercls = utils.import_class(wclass)
     logger.info("custom worker class %s", workercls)
@@ -329,9 +328,8 @@ def replay(
                         lowinternals.append(ie)
                         cache[idx] = None
                 event = EventData.from_internals(lowinternals)
-                if loop:
-                    if last_output_event_number > event.event_number:
-                        event.event_number = EventNumber(last_output_event_number + 1)
+                if loop and last_output_event_number > event.event_number:
+                    event.event_number = EventNumber(last_output_event_number + 1)
                 last_output_event_number = event.event_number
 
                 dst_worker_ids = [random.randint(0, len(workers) - 1)]
@@ -358,9 +356,8 @@ def replay(
                         tick,
                     )
                 time.sleep(latency)
-                if stop_event is not None:
-                    if stop_event.is_set():
-                        raise StopIteration()
+                if stop_event is not None and stop_event.is_set():
+                    raise StopIteration()
             except StopIteration:
                 logger.debug("end of replay, calling finish")
                 _finish(workers, reducer, reducer_app.state.parameters)
