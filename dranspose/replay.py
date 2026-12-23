@@ -245,6 +245,17 @@ def _finish(
             )
 
 
+def _open_streams(
+    zmq_files: Optional[list[os.PathLike[Any] | str]], source: Optional[str]
+) -> list[Iterator[Any]]:
+    if source is not None:
+        sourcecls = utils.import_class(source)
+        return sourcecls().get_source_generators()
+    elif zmq_files is not None:
+        return [get_internals(f) for f in zmq_files]
+    return []
+
+
 def replay(
     wclass: str,
     rclass: str,
@@ -258,15 +269,9 @@ def replay(
     done_event: threading.Event | None = None,
     start_event: threading.Event | None = None,
     latency: float | None = None,
+    loop: int = 1,
 ) -> None:
-    if source is not None:
-        sourcecls = utils.import_class(source)
-        inst = sourcecls()
-        gens = inst.get_source_generators()
-    elif zmq_files is not None:
-        gens = [get_internals(f) for f in zmq_files]
-    else:
-        gens = []
+    gens = _open_streams(zmq_files, source)
 
     workercls = utils.import_class(wclass)
     logger.info("custom worker class %s", workercls)
@@ -302,6 +307,7 @@ def replay(
     # server.run()
 
     first = True
+    passes = 0
 
     with server.run_in_thread(port):
         cache = [None for _ in gens]
@@ -350,6 +356,13 @@ def replay(
                 if latency is not None:
                     time.sleep(latency)
             except StopIteration:
+                passes += 1
+                if loop <= 0 or passes < loop:
+                    logger.info("end of pass %d, replaying stream again", passes)
+                    gens = _open_streams(zmq_files, source)
+                    cache = [None for _ in gens]
+                    first = True
+                    continue
                 logger.debug("end of replay, calling finish")
                 _finish(workers, reducer, reducer_app.state.parameters)
                 break

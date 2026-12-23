@@ -201,6 +201,7 @@ def replay(args: argparse.Namespace) -> None:
         args.port,
         keepalive,
         args.nworkers,
+        loop=args.loop,
     )
 
 
@@ -304,6 +305,12 @@ def create_parser() -> argparse.ArgumentParser:
         "--nworkers",
         help="number of workers to distribute events to",
         default=2,
+        type=int,
+    )
+    parser_replay.add_argument(
+        "--loop",
+        help="replay the stream N times; 0 loops forever",
+        default=1,
         type=int,
     )
 
